@@ -1239,8 +1239,9 @@ function runAutoPlaySequence() {
     
     let text = card.word;
     text = text.replace(/\//g, ', ');
-    const langGoogle = isVietnameseText(text) ? 'vi' : 'en';
-    const langWeb = isVietnameseText(text) ? 'vi-VN' : 'en-US';
+    const wordLang = getTTSLangPair(text);
+    const langGoogle = wordLang.google;
+    const langWeb = wordLang.web;
 
     const startSequence = () => {
         if (!isFcSlideshow || seqId !== currentAutoPlayId) return;
@@ -1265,15 +1266,17 @@ function runAutoPlaySequence() {
                         let enText = aiExEn.innerText;
                         if (enText.startsWith('"') && enText.endsWith('"')) enText = enText.substring(1, enText.length - 1);
                         
-                        // Đọc ví dụ tiếng Anh bằng Google TTS
-                        playGoogleTTS(enText, 'en', 'en-US', () => {
+                        // Tự động nhận diện ngôn ngữ Anh/Việt cho ví dụ 1 bằng Google TTS
+                        const exEnLang = getTTSLangPair(enText);
+                        playGoogleTTS(enText, exEnLang.google, exEnLang.web, () => {
                             const hasViExample = aiExVi && aiExVi.innerText.trim() !== '';
                             if ((fcExampleReadMode === 'en_vi' || fcExampleReadMode === 'en_vi_no_meaning' || fcExampleReadMode === 'back_en_vi') && hasViExample) {
-                                // Đọc ví dụ tiếng Việt bằng Google TTS
+                                // Tự động nhận diện ngôn ngữ Anh/Việt cho ví dụ 2 bằng Google TTS
                                 autoPlaySequenceTimeout = setTimeout(() => {
                                     if (!isFcSlideshow || seqId !== currentAutoPlayId) return;
                                     let viText = aiExVi.innerText;
-                                    playGoogleTTS(viText, 'vi', 'vi-VN', () => {
+                                    const exViLang = getTTSLangPair(viText);
+                                    playGoogleTTS(viText, exViLang.google, exViLang.web, () => {
                                         autoPlaySequenceTimeout = setTimeout(() => {
                                             if (!isFcSlideshow || seqId !== currentAutoPlayId) return;
                                             nextFlashcard();
@@ -1299,11 +1302,13 @@ function runAutoPlaySequence() {
             };
             
             if (card && card.meaning && !fcExampleReadMode.includes('_no_meaning') && !fcExampleReadMode.startsWith('back_')) {
-                // Tự động lật sang mặt định nghĩa khi đọc tiếng Việt
+                // Tự động lật sang mặt định nghĩa khi đọc mặt sau
                 if (!isFlipped) flipFlashcard();
                 
-                // Đọc nghĩa Tiếng Việt của từ vựng bằng Google TTS
-                playGoogleTTS(card.meaning, 'vi', 'vi-VN', handleExampleSequence);
+                // Tự động nhận diện tiếng Anh hay tiếng Việt của mặt sau rồi mới đọc bằng Google TTS
+                let meaningText = card.meaning.replace(/\//g, ', ');
+                const meaningLang = getTTSLangPair(meaningText);
+                playGoogleTTS(meaningText, meaningLang.google, meaningLang.web, handleExampleSequence);
             } else {
                 if (!isFlipped && fcExampleReadMode !== 'none') flipFlashcard();
                 handleExampleSequence();
@@ -2726,8 +2731,20 @@ document.addEventListener('keydown', function(e) {
 });
 
 function isVietnameseText(text) {
+    if (!text) return false;
+    const normalized = String(text).normalize('NFC');
+    // Bỏ qua các từ mượn tiếng Anh phổ biến có dấu (café, résumé, fiancé...) để tránh nhận nhầm sang tiếng Việt
+    const cleaned = normalized.replace(/(^|[^\p{L}])(caf[ée]s?|r[ée]sum[ée]s?|fianc[ée]e?s?|clich[ée]s?|na[ïi]ve|fa[çc]ades?|entr[ée]es?|prot[ée]g[ée]s?|attach[ée]s?|expos[ée]s?|soir[ée]es?|d[ée]j[àa]\s+vu)(?=$|[^\p{L}])/giu, '$1');
     const vnPattern = /[àáãạảăắằẳẵặâấầẩẫậèéẹẻẽêềếểễệđìíĩỉịòóõọỏôốồổỗộơớờởỡợùúũụủưứừửữựỳýỵỷỹ]/i;
-    return vnPattern.test(text);
+    return vnPattern.test(cleaned);
+}
+
+function getTTSLangPair(text) {
+    const isVi = isVietnameseText(text);
+    return {
+        google: isVi ? 'vi' : 'en',
+        web: isVi ? 'vi-VN' : 'en-US'
+    };
 }
 
 function speakWord(event, onEndCallback = null) {
@@ -2739,7 +2756,7 @@ function speakWord(event, onEndCallback = null) {
     // Đổi dấu / thành dấu phẩy để giọng đọc ngắt nghỉ tự nhiên thay vì đọc chữ "slash"
     text = text.replace(/\//g, ', ');
 
-    const lang = isVietnameseText(text) ? 'vi-VN' : 'en-US';
+    const lang = getTTSLangPair(text).web;
     playSpeechRobust(text, lang, fcPlaybackSpeed, onEndCallback);
 }
 
@@ -2755,7 +2772,15 @@ function speakMeaning(event) {
             text = text.substring(1, text.length - 1);
         }
 
-        playSpeechChunked(text, 'en-US', fcPlaybackSpeed);
+        const lang = getTTSLangPair(text).web;
+        playSpeechChunked(text, lang, fcPlaybackSpeed);
+        return;
+    }
+
+    if (currentFlashcards.length > 0 && currentFlashcards[flashcardIndex].meaning) {
+        let meaningText = currentFlashcards[flashcardIndex].meaning.replace(/\//g, ', ');
+        const lang = getTTSLangPair(meaningText).web;
+        playSpeechRobust(meaningText, lang, fcPlaybackSpeed);
         return;
     }
 
